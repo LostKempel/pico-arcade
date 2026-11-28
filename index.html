@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>PICO ARCADE</title>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root{--bg:#0b0d14;--card:#151926;--card2:#1d2233;--txt:#e9ecf5;--mut:#8a91a8;
+        --red:#ff4655;--cyan:#3de1ff;--yel:#ffd23f;--grn:#36e27a;--r:16px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -200px,#1b2140,var(--bg));
+       color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:12px;padding:14px 18px;max-width:720px;margin:auto}
+  .logo{font-weight:900;letter-spacing:2px;font-size:20px;cursor:pointer}
+  .logo span{color:var(--red)}
+  .status{margin-left:auto;font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555}
+  .dot.on{background:var(--grn);box-shadow:0 0 10px var(--grn)} .dot.mid{background:var(--yel)}
+  .icon{background:var(--card);border:0;color:var(--txt);border-radius:10px;padding:8px 11px;font-size:17px;cursor:pointer}
+  main{max-width:720px;margin:auto;padding:6px 18px 40px}
+  h2{margin:8px 0 14px} .mut{color:var(--mut)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+  .card{background:var(--card);border-radius:var(--r);padding:18px;cursor:pointer;border:1px solid #ffffff0d;
+        transition:transform .12s,border-color .12s}
+  .card:hover{transform:translateY(-3px);border-color:var(--cyan)}
+  .card .e{font-size:34px} .card b{display:block;margin:8px 0 4px;font-size:17px}
+  .card small{color:var(--mut)}
+  .btn{background:var(--red);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-weight:700;
+       font-size:15px;cursor:pointer} .btn.sec{background:var(--card2)} .btn.cy{background:var(--cyan);color:#000}
+  .btn:disabled{opacity:.4}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+  input,select{background:var(--card2);border:1px solid #ffffff1a;color:var(--txt);border-radius:10px;
+       padding:11px 12px;font-size:15px;width:100%}
+  label{display:block;margin:12px 0 5px;font-size:13px;color:var(--mut)}
+  .panel{background:var(--card);border-radius:var(--r);padding:18px;margin:12px 0}
+  .players{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+  .p0{color:var(--red)} .p1{color:var(--cyan)}
+  .turn{text-align:center;margin:12px 0;font-size:18px;font-weight:700;min-height:26px}
+  .code{font-size:34px;font-weight:900;letter-spacing:6px;color:var(--yel)}
+  .ttt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:330px;margin:auto}
+  .ttt div{aspect-ratio:1;background:var(--card2);border-radius:14px;display:flex;align-items:center;
+       justify-content:center;font-size:56px;font-weight:900;cursor:pointer}
+  .c4{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;background:#2541b2;padding:8px;
+      border-radius:14px;max-width:440px;margin:auto}
+  .c4 div{aspect-ratio:1;border-radius:50%;background:var(--bg);cursor:pointer;transition:background .15s}
+  .c4 div.m1{background:var(--red)} .c4 div.m2{background:var(--yel)}
+  .win{box-shadow:0 0 0 3px #fff,0 0 18px #fff;}
+  .ttt .m1{color:var(--red)} .ttt .m2{color:var(--cyan)}
+  .pad{height:300px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;
+       flex-direction:column;font-size:26px;font-weight:900;cursor:pointer;user-select:none;text-align:center;padding:10px}
+  .pad.idle{background:var(--card2)} .pad.wait{background:#b3122a} .pad.go{background:#18b85a} .pad.res{background:#2541b2}
+  .pad small{font-size:15px;font-weight:500;margin-top:8px;opacity:.85}
+  .timer{font-size:72px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;margin:20px 0}
+  ol.top{margin:0;padding-left:26px} ol.top li{padding:4px 0} ol.top li.me{color:var(--yel);font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{background:var(--card2);padding:7px 11px;border-radius:999px;font-size:13px;cursor:pointer;border:1px solid transparent}
+  .chip.sel{background:var(--red);color:#fff} .chip.off{opacity:.35;text-decoration:line-through}
+  .agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-top:14px}
+  .agent{background:var(--card2);border-radius:14px;padding:16px 8px;text-align:center}
+  .agent b{display:block;font-size:20px} .agent small{color:var(--mut)}
+  .agent.spin b{opacity:.5}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000c;padding:12px 18px;
+       border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%}
+  #toast.show{opacity:1}
+  details summary{cursor:pointer;color:var(--mut);margin:10px 0}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" onclick="go('home')">PICO<span>ARCADE</span></div>
+  <div class="status"><div class="dot" id="dot"></div><span id="stxt">offline</span></div>
+  <button class="icon" onclick="go('settings')">⚙️</button>
+</header>
+<main id="view"></main>
+<div id="toast"></div>
+
+<script>
+// ------------------------------------------------------------------ Grundgerüst
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
+            set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');
+
+let cfg = LS.get('cfg', {url:'wss://c7112e22.ala.eu-central-1.emqxsl.com:8084/mqtt', user:'web', pass:'', prefix:'arcade-7fq2k9', name:''});
+let cid = LS.get('cid', null); if(!cid){cid = rid(10); LS.set('cid', cid);}
+const st = {screen:'home', room:null, top:{}, rank:{}, agents:[], ex:LS.get('ex',[]), picoOnline:false,
+            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}};
+
+// Einladungslink auslesen (#cfg=...&room=ABCD)
+(function(){
+  if(!location.hash) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if(p.get('cfg')){ try{
+      const c = JSON.parse(decodeURIComponent(escape(atob(p.get('cfg')))));
+      cfg = {...cfg, ...c}; LS.set('cfg', cfg);
+  }catch(e){} }
+  if(p.get('room')) st.pendingRoom = p.get('room').toUpperCase();
+  history.replaceState(null, '', location.pathname);   // Passwort aus der Adresszeile entfernen
+})();
+
+function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+function setStatus(){
+  const d=$('#dot'), s=$('#stxt');
+  if(!client || !client.connected){ d.className='dot'; s.textContent='nicht verbunden'; }
+  else if(!st.picoOnline){ d.className='dot mid'; s.textContent='Pico offline'; }
+  else { d.className='dot on'; s.textContent='Pico online'; }
+}
+
+// ------------------------------------------------------------------ MQTT
+let client = null;
+function connect(){
+  if(client){ try{client.end(true)}catch(e){} client=null; }
+  if(!cfg.url || !cfg.prefix){ setStatus(); return; }
+  client = mqtt.connect(cfg.url, {username:cfg.user, password:cfg.pass,
+            clientId:'web-'+cid+'-'+rid(4), reconnectPeriod:3000, connectTimeout:8000, clean:true});
+  client.on('connect', () => {
+    client.subscribe([cfg.prefix+'/c/'+cid, cfg.prefix+'/status']);
+    setStatus(); send({t:'sync'});
+    if(st.pendingRoom){ send({t:'join', code:st.pendingRoom, n:myName()}); st.pendingRoom=null; }
+  });
+  client.on('close', setStatus);
+  client.on('error', e => { toast('MQTT-Fehler: '+(e.message||e)); });
+  client.on('message', (topic, payload) => {
+    const txt = new TextDecoder().decode(payload);
+    if(topic === cfg.prefix+'/status'){ st.picoOnline = txt==='online'; setStatus(); return; }
+    let d; try{ d = JSON.parse(txt) }catch(e){ return; }
+    onMsg(d);
+  });
+}
+function send(o){
+  if(!client || !client.connected){ toast('Nicht verbunden – prüf die Einstellungen ⚙️'); return false; }
+  o.c = cid; client.publish(cfg.prefix+'/in', JSON.stringify(o)); return true;
+}
+const myName = () => cfg.name || 'Spieler';
+
+function onMsg(d){
+  switch(d.t){
+    case 'state': st.room = d; if(st.screen!=='game') go('game'); else render(); break;
+    case 'left':  toast(d.m); st.room=null; if(st.screen==='game') go('lobby'); break;
+    case 'err':   toast(d.m); break;
+    case 'top':   st.top[d.g]=d.l; if(d.rank) st.rank[d.g]=d.rank; renderTop(d.g); break;
+    case 'rx_go': rxArm(d.d); break;
+    case 'val_list': st.agents=d.a; if(st.screen==='val') render(); break;
+    case 'val':   valReveal(d.a); break;
+  }
+}
+
+// ------------------------------------------------------------------ Navigation
+function go(s, arg){
+  if(s==='lobby' && arg) st.lobbyGame = arg;
+  if(st.screen==='game' && s!=='game' && st.room){ send({t:'leave'}); st.room=null; }
+  st.screen = s;
+  if(s==='rx'){ st.rx={state:'idle'}; send({t:'top',g:'rx'}); }
+  if(s==='s7'){ st.s7={state:'idle'}; send({t:'top',g:'s7'}); }
+  if(s==='val' && !st.agents.length) send({t:'val_list'});
+  render();
+}
+function render(){ $('#view').innerHTML = (VIEWS[st.screen]||VIEWS.home)(); after[st.screen]?.(); }
+const after = {};
+
+const GAMES = [
+  ['lobby','ttt','❌⭕','Tic-Tac-Toe','2 Spieler, online'],
+  ['lobby','c4','🔴🟡','Vier gewinnt','2 Spieler, online'],
+  ['rx',null,'⚡','Reaktionstest','Tippe, sobald es grün wird'],
+  ['s7',null,'⏱️','Stopp bei 7','Triff genau 7,000 Sekunden – blind!'],
+  ['val',null,'🎯','Valorant Randomizer','Zufälliger Agent oder ganzes Team'],
+];
+
+const VIEWS = {
+home(){
+  const warn = (!cfg.url || !cfg.pass) ? `<div class="panel">👋 Zuerst in den <b>Einstellungen ⚙️</b> deinen Namen und das Web-Passwort eintragen.</div>` : '';
+  return `${warn}<h2>Hi ${esc(myName())}! Was spielen wir?</h2><div class="grid">` +
+    GAMES.map(g=>`<div class="card" onclick="go('${g[0]}'${g[1]?`,'${g[1]}'`:''})"><div class="e">${g[2]}</div><b>${g[3]}</b><small>${g[4]}</small></div>`).join('') +
+    `</div>`;
+},
+settings(){
+  return `<h2>⚙️ Einstellungen</h2><div class="panel">
+    <label>Dein Name</label><input id="s_name" maxlength="14" value="${esc(cfg.name)}" placeholder="z. B. Kane">
+    <label>Broker-URL (WebSocket)</label><input id="s_url" value="${esc(cfg.url)}" placeholder="wss://c7112e22.ala.eu-central-1.emqxsl.com:8084/mqtt">
+    <label>Benutzer</label><input id="s_user" value="${esc(cfg.user)}" placeholder="web">
+    <label>Passwort</label><input id="s_pass" type="password" value="${esc(cfg.pass)}">
+    <label>Geheimes Kürzel (wie in config.py)</label><input id="s_pre" value="${esc(cfg.prefix)}" placeholder="arcade-7fq2k9">
+    <div class="row" style="margin-top:16px"><button class="btn" onclick="saveSettings()">Speichern & verbinden</button>
+    <button class="btn sec" onclick="go('home')">Zurück</button></div></div>
+    <p class="mut">Die Daten bleiben nur in diesem Browser gespeichert.</p>`;
+},
+lobby(){
+  const g = st.lobbyGame, title = g==='ttt' ? 'Tic-Tac-Toe' : 'Vier gewinnt';
+  return `<h2>${title}</h2>
+   <div class="panel"><b>Neues Spiel</b><p class="mut">Erstell einen Raum und schick deinem Freund den Code oder Link.</p>
+     <button class="btn" onclick="send({t:'create',g:'${g}',n:myName()})">Raum erstellen</button></div>
+   <div class="panel"><b>Beitreten</b>
+     <div class="row"><input id="jcode" maxlength="4" placeholder="CODE" style="text-transform:uppercase;max-width:140px;letter-spacing:4px;font-weight:700">
+     <button class="btn cy" onclick="joinRoom()">Beitreten</button></div></div>
+   <button class="btn sec" onclick="go('home')">← Zurück</button>`;
+},
+game(){
+  const r = st.room; if(!r) return VIEWS.lobby();
+  const me=r.you, op=1-me, sym = r.g==='ttt' ? ['✕','◯'] : ['🔴','🟡'];
+  let msg;
+  if(r.wait) msg = `Warte auf Mitspieler … Code: <span class="code">${r.code}</span>`;
+  else if(r.win===2) msg = '🤝 Unentschieden!';
+  else if(r.win===me) msg = '🏆 Du hast gewonnen!';
+  else if(r.win===op) msg = '💀 Verloren!';
+  else msg = r.turn===me ? `Du bist dran ${sym[me]}` : `${esc(r.n[op])} ist dran …`;
+  let board;
+  if(r.g==='ttt'){
+    board = `<div class="ttt">` + r.b.map((v,i)=>`<div class="${v?'m'+v:''} ${r.line.includes(i)?'win':''}" onclick="mv(${i})">${v?sym[v-1]:''}</div>`).join('') + `</div>`;
+  } else {
+    board = `<div class="c4">` + r.b.map((v,i)=>`<div class="${v?'m'+v:''} ${r.line.includes(i)?'win':''}" onclick="mv(${i%7})"></div>`).join('') + `</div>`;
+  }
+  return `<div class="panel"><div class="players">
+      <span class="p0">${sym[0]} ${esc(r.n[0])}${me===0?' (du)':''}</span>
+      <span>${r.sc[0]} : ${r.sc[1]}</span>
+      <span class="p1">${esc(r.n[1])}${me===1?' (du)':''} ${sym[1]}</span></div></div>
+    <div class="turn">${msg}</div>${board}
+    <div class="row" style="justify-content:center;margin-top:18px">
+      ${r.win!==null?`<button class="btn" onclick="send({t:'again'})">Nochmal!</button>`:''}
+      ${r.wait?`<button class="btn cy" onclick="invite()">🔗 Einladungslink kopieren</button>`:''}
+      <button class="btn sec" onclick="go('lobby')">Verlassen</button></div>`;
+},
+rx(){
+  const s = st.rx; let cls='idle', txt='Tippe zum Starten<small>Warte bis es GRÜN wird – dann so schnell wie möglich tippen!</small>';
+  if(s.state==='req') txt='…';
+  if(s.state==='wait'){cls='wait'; txt='Warte …';}
+  if(s.state==='go'){cls='go'; txt='JETZT!';}
+  if(s.state==='early'){cls='res'; txt='Zu früh! 😅<small>Tippe für neuen Versuch</small>';}
+  if(s.state==='res'){cls='res'; txt=`${s.ms} ms<small>${rxRate(s.ms)} · Tippe für neuen Versuch</small>`;}
+  return `<h2>⚡ Reaktionstest</h2><div class="pad ${cls}" id="pad">${txt}</div>
+    <div class="panel"><b>🏆 Bestenliste</b><div id="top_rx" style="margin-top:8px"></div></div>
+    <button class="btn sec" onclick="go('home')">← Zurück</button>`;
+},
+s7(){
+  return `<h2>⏱️ Stopp bei 7</h2><p class="mut">Starte den Timer und stoppe ihn bei genau <b>7,000 s</b>. Nach 3 Sekunden wird er unsichtbar …</p>
+    <div class="panel"><div class="timer" id="tm">0.000</div><div id="s7msg" class="turn"></div>
+    <div class="row" style="justify-content:center"><button class="btn" id="s7btn" style="font-size:22px;padding:18px 40px" onclick="s7Toggle()">START</button></div></div>
+    <div class="panel"><b>🏆 Bestenliste (Abweichung)</b><div id="top_s7" style="margin-top:8px"></div></div>
+    <button class="btn sec" onclick="go('home')">← Zurück</button>`;
+},
+val(){
+  const modes=['Alle','Team','Duellant','Initiator','Controller','Wächter'];
+  const v=st.val;
+  return `<h2>🎯 Valorant Randomizer</h2><div class="panel">
+    <div class="chips">${modes.map(m=>`<span class="chip ${v.m===m?'sel':''}" onclick="st.val.m='${m}';render()">${m==='Team'?'Team (je 1 Rolle)':m}</span>`).join('')}</div>
+    <div class="row"><span class="mut">Anzahl:</span>${[1,2,3,4,5].map(k=>`<span class="chip ${v.k===k?'sel':''}" onclick="st.val.k=${k};render()">${k}</span>`).join('')}</div>
+    <button class="btn" style="width:100%;font-size:18px;margin-top:6px" onclick="valRoll()">🎲 Würfeln</button>
+    <div class="agents" id="agents">${v.res.map(a=>`<div class="agent"><b>${esc(a.n)}</b><small>${esc(a.r)}</small></div>`).join('')}</div>
+    <details><summary>Agenten ausschließen (${st.ex.length})</summary>
+      <div class="chips">${st.agents.map(a=>`<span class="chip ${st.ex.includes(a.n)?'off':''}" onclick="toggleEx('${esc(a.n)}')">${esc(a.n)}</span>`).join('') || '<span class="mut">lädt …</span>'}</div>
+    </details></div>
+    <button class="btn sec" onclick="go('home')">← Zurück</button>`;
+},
+};
+
+// ------------------------------------------------------------------ Aktionen
+function saveSettings(){
+  cfg = {name:$('#s_name').value.trim().slice(0,14), url:$('#s_url').value.trim(), user:$('#s_user').value.trim(),
+         pass:$('#s_pass').value, prefix:$('#s_pre').value.trim()};
+  LS.set('cfg', cfg); connect(); toast('Gespeichert – verbinde …'); go('home');
+}
+function joinRoom(){ const c=$('#jcode').value.trim().toUpperCase(); if(c.length===4) send({t:'join',code:c,n:myName()}); else toast('Code hat 4 Zeichen'); }
+function mv(i){ send({t:'move', i}); }
+function invite(){
+  const c = btoa(unescape(encodeURIComponent(JSON.stringify({url:cfg.url,user:cfg.user,pass:cfg.pass,prefix:cfg.prefix}))));
+  const link = location.origin + location.pathname + '#cfg=' + c + '&room=' + st.room.code;
+  (navigator.clipboard?.writeText(link) || Promise.reject()).then(()=>toast('Link kopiert! Nur an Freunde schicken 😉'),
+     ()=>prompt('Link kopieren:', link));
+}
+
+function renderTop(g){
+  const el = $('#top_'+g); if(!el) return;
+  const l = st.top[g]||[];
+  if(!l.length){ el.innerHTML='<span class="mut">Noch keine Einträge – sei der Erste!</span>'; return; }
+  el.innerHTML = '<ol class="top">' + l.map(e=>`<li class="${e[1]===myName()?'me':''}">${esc(e[1])} – <b>${e[0]} ms</b></li>`).join('') + '</ol>';
+}
+after.rx = () => { renderTop('rx'); $('#pad').onpointerdown = rxTap; };
+after.s7 = () => { renderTop('s7'); };
+
+// Reaktionstest
+const rxRate = ms => ms<200?'🔥 Unmenschlich!':ms<250?'😎 Sehr schnell':ms<320?'👍 Solide':'🐢 Da geht mehr';
+function rxTap(){
+  const s = st.rx;
+  if(s.state==='idle'||s.state==='res'||s.state==='early'){ if(send({t:'rx_start'})){ st.rx={state:'req'}; render(); } }
+  else if(s.state==='wait'){ clearTimeout(s.h); st.rx={state:'early'}; render(); }
+  else if(s.state==='go'){ const ms=Math.round(performance.now()-s.t0); st.rx={state:'res',ms}; render();
+                           send({t:'score',g:'rx',v:ms,n:myName()}); }
+}
+function rxArm(delay){
+  if(st.screen!=='rx' || st.rx.state!=='req') return;
+  st.rx={state:'wait'}; render();
+  st.rx.h = setTimeout(()=>{ st.rx={state:'go', t0:performance.now()}; render(); }, delay);
+}
+
+// Stopp bei 7
+function s7Toggle(){
+  const s=st.s7, tm=$('#tm'), btn=$('#s7btn'), msg=$('#s7msg');
+  if(s.state!=='run'){
+    st.s7={state:'run', t0:performance.now()}; btn.textContent='STOPP'; msg.textContent='';
+    const tick=()=>{ if(st.s7.state!=='run' || st.screen!=='s7') return;
+      const t=(performance.now()-st.s7.t0)/1000; tm.textContent = t<3 ? t.toFixed(3) : '?.???'; requestAnimationFrame(tick); };
+    tick();
+  } else {
+    const ms=Math.round(performance.now()-s.t0), diff=Math.abs(ms-7000);
+    st.s7={state:'done'}; tm.textContent=(ms/1000).toFixed(3); btn.textContent='NOCHMAL';
+    msg.innerHTML = diff===0?'🤯 PERFEKT! Genau 7,000!': diff<50?`🔥 Nur ${diff} ms daneben!`: diff<250?`👍 ${diff} ms daneben`:`😅 ${diff} ms daneben`;
+    if(diff<=10000) send({t:'score',g:'s7',v:diff,n:myName()});
+  }
+}
+
+// Valorant
+function toggleEx(n){ st.ex = st.ex.includes(n) ? st.ex.filter(x=>x!==n) : [...st.ex, n]; LS.set('ex', st.ex); render(); $('details').open=true; }
+function valRoll(){ send({t:'val', m:st.val.m, k:st.val.m==='Team'?5:st.val.k, ex:st.ex}); }
+function valReveal(list){
+  if(st.screen!=='val') return;
+  const box=$('#agents'), names=st.agents.length?st.agents.map(a=>a.n):list.map(a=>a.n), t0=performance.now();
+  const spin=()=>{
+    if(performance.now()-t0 < 900){
+      box.innerHTML = list.map(()=>`<div class="agent spin"><b>${esc(names[Math.random()*names.length|0])}</b><small>…</small></div>`).join('');
+      setTimeout(spin, 70);
+    } else { st.val.res=list; render(); }
+  };
+  spin();
+}
+
+render(); connect();
+</script>
+</body>
+</html>
