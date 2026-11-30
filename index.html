@@ -86,7 +86,7 @@ const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abc
 let cfg = LS.get('cfg', {url:'wss://c7112e22.ala.eu-central-1.emqxsl.com:8084/mqtt', user:'web', pass:'', prefix:'arcade-7fq2k9', name:''});
 let cid = LS.get('cid', null); if(!cid){cid = rid(10); LS.set('cid', cid);}
 const st = {screen:'home', room:null, top:{}, rank:{}, agents:[], ex:LS.get('ex',[]), picoOnline:false,
-            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}};
+            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}, wpn:{m:'Alle',res:[],all:[]}};
 
 // Einladungslink auslesen (#cfg=...&room=ABCD)
 (function(){
@@ -144,6 +144,7 @@ function onMsg(d){
     case 'rx_go': rxArm(d.d); break;
     case 'val_list': st.agents=d.a; if(st.screen==='val') render(); break;
     case 'val':   valReveal(d.a); break;
+    case 'wpn':   st.wpn.all=d.all||st.wpn.all; wpnReveal(d.a); break;
   }
 }
 
@@ -166,6 +167,7 @@ const GAMES = [
   ['rx',null,'⚡','Reaktionstest','Tippe, sobald es grün wird'],
   ['s7',null,'⏱️','Stopp bei 7','Triff genau 7,000 Sekunden – blind!'],
   ['val',null,'🎯','Valorant Randomizer','Zufälliger Agent oder ganzes Team'],
+  ['wpn',null,'🔫','Waffen-Randomizer','Pistolen, Primärwaffen oder alles'],
 ];
 
 const VIEWS = {
@@ -252,6 +254,16 @@ val(){
     </details></div>
     <button class="btn sec" onclick="go('home')">← Zurück</button>`;
 },
+wpn(){
+  const modes=[['Alle','Alle Waffen'],['Pistolen','Nur Pistolen'],['Primär','Nur Primärwaffen'],['Loadout','Loadout (Primär + Pistole)'],
+               ['SMG','SMG'],['Shotgun','Shotgun'],['Gewehr','Gewehr'],['Sniper','Sniper'],['MG','MG']];
+  const w=st.wpn;
+  return `<h2>🔫 Waffen-Randomizer</h2><div class="panel">
+    <div class="chips">${modes.map(([k,l])=>`<span class="chip ${w.m===k?'sel':''}" onclick="st.wpn.m='${k}';render()">${l}</span>`).join('')}</div>
+    <button class="btn" style="width:100%;font-size:18px;margin-top:14px" onclick="send({t:'wpn',m:st.wpn.m})">🎲 Würfeln</button>
+    <div class="agents" id="weapons">${w.res.map(a=>`<div class="agent"><b>${esc(a.n)}</b><small>${esc(a.r)}</small></div>`).join('')}</div>
+    </div><button class="btn sec" onclick="go('home')">← Zurück</button>`;
+},
 };
 
 // ------------------------------------------------------------------ Aktionen
@@ -320,6 +332,18 @@ function valReveal(list){
       box.innerHTML = list.map(()=>`<div class="agent spin"><b>${esc(names[Math.random()*names.length|0])}</b><small>…</small></div>`).join('');
       setTimeout(spin, 70);
     } else { st.val.res=list; render(); }
+  };
+  spin();
+}
+
+function wpnReveal(list){
+  if(st.screen!=='wpn') return;
+  const box=$('#weapons'), names=st.wpn.all.length?st.wpn.all:list.map(a=>a.n), t0=performance.now();
+  const spin=()=>{
+    if(performance.now()-t0 < 900){
+      box.innerHTML = list.map(()=>`<div class="agent spin"><b>${esc(names[Math.random()*names.length|0])}</b><small>…</small></div>`).join('');
+      setTimeout(spin, 70);
+    } else { st.wpn.res=list; render(); }
   };
   spin();
 }
