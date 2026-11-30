@@ -64,6 +64,14 @@
        border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%}
   #toast.show{opacity:1}
   details summary{cursor:pointer;color:var(--mut);margin:10px 0}
+  .arena{position:relative;height:380px;border-radius:var(--r);background:var(--card2);overflow:hidden;cursor:crosshair;touch-action:none;user-select:none}
+  .target{position:absolute;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+          background:radial-gradient(circle,#fff 0 18%,var(--red) 19% 45%,#fff 46% 55%,var(--red) 56%);
+          box-shadow:0 0 14px #ff465588;animation:pop .12s ease-out}
+  @keyframes pop{from{transform:scale(.3)}to{transform:scale(1)}}
+  .arena .big{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:24px;font-weight:900;text-align:center}
+  .arena .big small{font-size:15px;font-weight:500;color:var(--mut);margin-top:8px}
+  .hud{display:flex;justify-content:space-between;font-weight:700;margin:8px 2px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -86,7 +94,7 @@ const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abc
 let cfg = LS.get('cfg', {url:'wss://c7112e22.ala.eu-central-1.emqxsl.com:8084/mqtt', user:'web', pass:'', prefix:'arcade-7fq2k9', name:''});
 let cid = LS.get('cid', null); if(!cid){cid = rid(10); LS.set('cid', cid);}
 const st = {screen:'home', room:null, top:{}, rank:{}, agents:[], ex:LS.get('ex',[]), picoOnline:false,
-            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}, wpn:{m:'Alle',res:[],all:[]}};
+            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}, wpn:{m:'Alle',res:[],all:[]}, queueing:null, aim:{state:'idle'}};
 
 // Einladungslink auslesen (#cfg=...&room=ABCD)
 (function(){
@@ -137,7 +145,8 @@ const myName = () => cfg.name || 'Spieler';
 
 function onMsg(d){
   switch(d.t){
-    case 'state': st.room = d; if(st.screen!=='game') go('game'); else render(); break;
+    case 'state': stopQueue(); st.room = d; if(st.screen!=='game') go('game'); else render(); break;
+    case 'queued': if(st.queueing===d.g && st.screen==='lobby') render(); break;
     case 'left':  toast(d.m); st.room=null; if(st.screen==='game') go('lobby'); break;
     case 'err':   toast(d.m); break;
     case 'top':   st.top[d.g]=d.l; if(d.rank) st.rank[d.g]=d.rank; renderTop(d.g); break;
@@ -152,6 +161,9 @@ function onMsg(d){
 function go(s, arg){
   if(s==='lobby' && arg) st.lobbyGame = arg;
   if(st.screen==='game' && s!=='game' && st.room){ send({t:'leave'}); st.room=null; }
+  if(st.queueing && s!=='game'){ send({t:'unqueue'}); stopQueue(); }
+  if(st.aim.timer){ clearInterval(st.aim.timer); st.aim={state:'idle'}; }
+  if(s==='aim'){ st.aim={state:'idle'}; send({t:'top',g:'aim'}); }
   st.screen = s;
   if(s==='rx'){ st.rx={state:'idle'}; send({t:'top',g:'rx'}); }
   if(s==='s7'){ st.s7={state:'idle'}; send({t:'top',g:'s7'}); }
@@ -166,7 +178,8 @@ const GAMES = [
   ['lobby','c4','🔴🟡','Vier gewinnt','2 Spieler, online'],
   ['rx',null,'⚡','Reaktionstest','Tippe, sobald es grün wird'],
   ['s7',null,'⏱️','Stopp bei 7','Triff genau 7,000 Sekunden – blind!'],
-  ['val',null,'🎯','Valorant Randomizer','Zufälliger Agent oder ganzes Team'],
+  ['aim',null,'🎯','Aim-Training','Ziele abschießen wie in Aimlabs – 30 Sekunden'],
+  ['val',null,'🕵️','Valorant Randomizer','Zufälliger Agent oder ganzes Team'],
   ['wpn',null,'🔫','Waffen-Randomizer','Pistolen, Primärwaffen oder alles'],
 ];
 
@@ -190,8 +203,12 @@ settings(){
 },
 lobby(){
   const g = st.lobbyGame, title = g==='ttt' ? 'Tic-Tac-Toe' : 'Vier gewinnt';
+  const q = st.queueing===g;
   return `<h2>${title}</h2>
-   <div class="panel"><b>Neues Spiel</b><p class="mut">Erstell einen Raum und schick deinem Freund den Code oder Link.</p>
+   <div class="panel"><b>⚡ Schnelles Spiel</b><p class="mut">Du wirst automatisch mit dem nächsten freien Spieler gematcht.</p>
+     ${q ? `<div class="row"><span class="turn" style="margin:0">⏳ Suche Gegner …</span><button class="btn sec" onclick="send({t:'unqueue'});stopQueue();render()">Abbrechen</button></div>`
+         : `<button class="btn cy" onclick="startQueue('${g}')">In die Warteschlange</button>`}</div>
+   <div class="panel"><b>Mit Freunden (Code)</b><p class="mut">Erstell einen Raum und schick deinem Freund den Code oder Link.</p>
      <button class="btn" onclick="send({t:'create',g:'${g}',n:myName()})">Raum erstellen</button></div>
    <div class="panel"><b>Beitreten</b>
      <div class="row"><input id="jcode" maxlength="4" placeholder="CODE" style="text-transform:uppercase;max-width:140px;letter-spacing:4px;font-weight:700">
@@ -254,6 +271,13 @@ val(){
     </details></div>
     <button class="btn sec" onclick="go('home')">← Zurück</button>`;
 },
+aim(){
+  return `<h2>🎯 Aim-Training</h2><p class="mut">Triff in 30 Sekunden so viele Ziele wie möglich. Daneben klicken kostet Genauigkeit!</p>
+    <div class="hud"><span id="aim_t">30.0 s</span><span id="aim_h">0 Treffer</span><span id="aim_a">– %</span></div>
+    <div class="arena" id="arena"></div>
+    <div class="panel"><b>🏆 Bestenliste (Treffer)</b><div id="top_aim" style="margin-top:8px"></div></div>
+    <button class="btn sec" onclick="go('home')">← Zurück</button>`;
+},
 wpn(){
   const modes=[['Alle','Alle Waffen'],['Pistolen','Nur Pistolen'],['Primär','Nur Primärwaffen'],['Loadout','Loadout (Primär + Pistole)'],
                ['SMG','SMG'],['Shotgun','Shotgun'],['Gewehr','Gewehr'],['Sniper','Sniper'],['MG','MG']];
@@ -285,10 +309,11 @@ function renderTop(g){
   const el = $('#top_'+g); if(!el) return;
   const l = st.top[g]||[];
   if(!l.length){ el.innerHTML='<span class="mut">Noch keine Einträge – sei der Erste!</span>'; return; }
-  el.innerHTML = '<ol class="top">' + l.map(e=>`<li class="${e[1]===myName()?'me':''}">${esc(e[1])} – <b>${e[0]} ms</b></li>`).join('') + '</ol>';
+  el.innerHTML = '<ol class="top">' + l.map(e=>`<li class="${e[1]===myName()?'me':''}">${esc(e[1])} – <b>${e[0]}${g==='aim'?' Treffer':' ms'}</b></li>`).join('') + '</ol>';
 }
 after.rx = () => { renderTop('rx'); $('#pad').onpointerdown = rxTap; };
 after.s7 = () => { renderTop('s7'); };
+after.aim = () => { renderTop('aim'); aimIdle(); };
 
 // Reaktionstest
 const rxRate = ms => ms<200?'🔥 Unmenschlich!':ms<250?'😎 Sehr schnell':ms<320?'👍 Solide':'🐢 Da geht mehr';
@@ -334,6 +359,59 @@ function valReveal(list){
     } else { st.val.res=list; render(); }
   };
   spin();
+}
+
+// Warteschlange
+function startQueue(g){
+  if(!send({t:'queue', g, n:myName()})) return;
+  st.queueing=g; render();
+  st.queueTimer = setInterval(()=>send({t:'queue', g, n:myName()}), 20000);   // "ich warte noch"
+}
+function stopQueue(){ clearInterval(st.queueTimer); st.queueTimer=null; st.queueing=null; }
+
+// Aim-Training
+function aimIdle(){
+  const a=$('#arena'); if(!a) return;
+  const s=st.aim;
+  a.innerHTML = s.state==='done'
+    ? `<div class="big">${s.hits} Treffer<small>Genauigkeit ${s.acc}% · Ø ${s.avg} ms pro Ziel</small><small>Tippe für neue Runde</small></div>`
+    : `<div class="big">Tippe zum Starten<small>3 Ziele gleichzeitig · 30 Sekunden</small></div>`;
+  a.onpointerdown = aimStart;
+}
+function aimSpawn(a, el){
+  const r=a.getBoundingClientRect(), pad=34;
+  el.style.left = (pad + Math.random()*(r.width-2*pad))+'px';
+  el.style.top  = (pad + Math.random()*(r.height-2*pad))+'px';
+  el.style.animation='none'; el.offsetWidth; el.style.animation='';
+}
+function aimStart(){
+  const a=$('#arena'); if(!a) return;
+  const s = st.aim = {state:'run', hits:0, shots:0, t0:performance.now()};
+  a.innerHTML='';
+  for(let i=0;i<3;i++){
+    const t=document.createElement('div'); t.className='target';
+    t.onpointerdown = e => { e.stopPropagation(); if(s.state!=='run') return; s.hits++; s.shots++; aimSpawn(a,t); aimHud(); };
+    a.appendChild(t); aimSpawn(a,t);
+  }
+  a.onpointerdown = () => { if(s.state==='run'){ s.shots++; aimHud(); } };
+  s.timer = setInterval(()=>{
+    const left = 30 - (performance.now()-s.t0)/1000;
+    if(left<=0){ aimEnd(); return; }
+    const el=$('#aim_t'); if(el) el.textContent = left.toFixed(1)+' s';
+  }, 100);
+  aimHud();
+}
+function aimHud(){
+  const s=st.aim, h=$('#aim_h'), ac=$('#aim_a');
+  if(h) h.textContent = s.hits+' Treffer';
+  if(ac) ac.textContent = s.shots ? Math.round(100*s.hits/s.shots)+' %' : '– %';
+}
+function aimEnd(){
+  const s=st.aim; clearInterval(s.timer); s.timer=null;
+  s.state='done'; s.acc = s.shots ? Math.round(100*s.hits/s.shots) : 0; s.avg = s.hits ? Math.round(30000/s.hits) : 0;
+  const el=$('#aim_t'); if(el) el.textContent='0.0 s';
+  send({t:'score', g:'aim', v:s.hits, n:myName()});
+  setTimeout(()=>{ if(st.screen==='aim') aimIdle(); }, 300);
 }
 
 function wpnReveal(list){
