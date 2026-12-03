@@ -72,6 +72,21 @@
   .arena .big{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:24px;font-weight:900;text-align:center}
   .arena .big small{font-size:15px;font-weight:500;color:var(--mut);margin-top:8px}
   .hud{display:flex;justify-content:space-between;font-weight:700;margin:8px 2px;font-variant-numeric:tabular-nums}
+  .dplayers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .dp{background:var(--card);border-radius:14px;padding:12px 14px;border:2px solid transparent}
+  .dp.on{border-color:var(--red);box-shadow:0 0 16px #ff465544}
+  .dp .rem{font-size:40px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1}
+  .dp small{color:var(--mut);display:block}
+  .darts{display:flex;gap:8px;justify-content:center;margin:12px 0}
+  .darts span{min-width:64px;text-align:center;padding:8px 10px;border-radius:10px;background:var(--card2);font-weight:800}
+  .pad3{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .pad3 button,.mult button{background:var(--card2);color:var(--txt);border:0;border-radius:12px;padding:16px 0;font-size:20px;font-weight:800;cursor:pointer}
+  .pad3 button:active,.mult button:active{transform:scale(.96)}
+  .bignum{width:150px;height:110px;margin:6px auto 14px;border:3px solid var(--txt);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:60px;font-weight:900}
+  .mult{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:420px;margin:auto}
+  .mult button{border:3px solid var(--red);font-size:26px;padding:22px 0}
+  .mult button:disabled{opacity:.25}
+  .hint{text-align:center;color:var(--yel);font-weight:700;min-height:22px}
 </style>
 </head>
 <body>
@@ -94,7 +109,7 @@ const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abc
 let cfg = LS.get('cfg', {url:'wss://c7112e22.ala.eu-central-1.emqxsl.com:8084/mqtt', user:'web', pass:'', prefix:'arcade-7fq2k9', name:''});
 let cid = LS.get('cid', null); if(!cid){cid = rid(10); LS.set('cid', cid);}
 const st = {screen:'home', room:null, top:{}, rank:{}, agents:[], ex:LS.get('ex',[]), picoOnline:false,
-            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}, wpn:{m:'Alle',res:[],all:[]}, queueing:null, aim:{state:'idle'}};
+            pendingRoom:null, lobbyGame:'ttt', rx:{state:'idle'}, s7:{state:'idle'}, val:{m:'Alle',k:1,res:[]}, wpn:{m:'Alle',res:[],all:[]}, queueing:null, aim:{state:'idle'}, dart:LS.get('dart',null)||{phase:'setup',start:501,dout:true,players:[],cur:0,turn:[],legStart:0,sel:null}, dartHist:[]};
 
 // Einladungslink auslesen (#cfg=...&room=ABCD)
 (function(){
@@ -164,6 +179,7 @@ function go(s, arg){
   if(st.queueing && s!=='game'){ send({t:'unqueue'}); stopQueue(); }
   if(st.aim.timer){ clearInterval(st.aim.timer); st.aim={state:'idle'}; }
   if(s==='aim'){ st.aim={state:'idle'}; send({t:'top',g:'aim'}); }
+  if(s==='dart'){ send({t:'top',g:'dart'}); }
   st.screen = s;
   if(s==='rx'){ st.rx={state:'idle'}; send({t:'top',g:'rx'}); }
   if(s==='s7'){ st.s7={state:'idle'}; send({t:'top',g:'s7'}); }
@@ -179,6 +195,7 @@ const GAMES = [
   ['rx',null,'⚡','Reaktionstest','Tippe, sobald es grün wird'],
   ['s7',null,'⏱️','Stopp bei 7','Triff genau 7,000 Sekunden – blind!'],
   ['aim',null,'🎯','Aim-Training','Ziele abschießen wie in Aimlabs – 30 Sekunden'],
+  ['dart',null,'🎳','Dart-Counter','501 runterspielen mit beliebig vielen Spielern'],
   ['val',null,'🕵️','Valorant Randomizer','Zufälliger Agent oder ganzes Team'],
   ['wpn',null,'🔫','Waffen-Randomizer','Pistolen, Primärwaffen oder alles'],
 ];
@@ -271,6 +288,48 @@ val(){
     </details></div>
     <button class="btn sec" onclick="go('home')">← Zurück</button>`;
 },
+dart(){
+  const D=st.dart;
+  if(D.phase==='setup'){
+    return `<h2>🎳 Dart-Counter</h2><div class="panel">
+      <b>Spieler</b>
+      <div style="margin:8px 0">${D.players.map((p,i)=>`<div class="row" style="margin:4px 0"><span style="flex:1;font-weight:700">${i+1}. ${esc(p.name)}</span><button class="btn sec" style="padding:6px 12px" onclick="dartDel(${i})">✕</button></div>`).join('') || '<span class="mut">Noch keine Spieler</span>'}</div>
+      <div class="row"><input id="dname" maxlength="14" placeholder="Name" style="flex:1" onkeydown="if(event.key==='Enter')dartAdd()"><button class="btn cy" onclick="dartAdd()">+ Hinzufügen</button></div>
+      <label>Startpunkte</label><div class="chips">${[301,501,701].map(n=>`<span class="chip ${D.start===n?'sel':''}" onclick="st.dart.start=${n};dartSave();render()">${n}</span>`).join('')}</div>
+      <label>Finish</label><div class="chips"><span class="chip ${D.dout?'sel':''}" onclick="st.dart.dout=true;dartSave();render()">Double Out</span><span class="chip ${D.dout?'':'sel'}" onclick="st.dart.dout=false;dartSave();render()">Single Out</span></div>
+      <button class="btn" style="width:100%;margin-top:16px;font-size:18px" onclick="dartStart()" ${D.players.length?'':'disabled'}>🎯 Spiel starten</button></div>
+      <div class="panel"><b>🏆 Bester 3-Dart-Average</b><div id="top_dart" style="margin-top:8px"></div></div>
+      <button class="btn sec" onclick="go('home')">← Zurück</button>`;
+  }
+  const P=D.players, cur=P[D.cur], tp=D.turn.reduce((a,d)=>a+d.v,0), live=cur.rem-tp;
+  const cards = P.map((p,i)=>{ const r = i===D.cur ? live : p.rem;
+    return `<div class="dp ${i===D.cur&&D.phase==='play'?'on':''}"><b>${esc(p.name)}</b><div class="rem">${r}</div>
+      <small>Ø ${dartAvg(p)} · ${p.darts} Darts · Legs ${p.legs}</small></div>`; }).join('');
+  if(D.phase==='won'){
+    const w=P[D.cur];
+    return `<h2>🏆 ${esc(w.name)} gewinnt das Leg!</h2><div class="dplayers">${cards}</div>
+      <div class="row" style="justify-content:center;margin-top:18px"><button class="btn" onclick="dartLeg()">Nächstes Leg</button>
+      <button class="btn sec" onclick="dartUndo()">↶ Rückgängig</button><button class="btn sec" onclick="st.dart.phase='setup';dartSave();render()">Neues Spiel</button></div>`;
+  }
+  const slots=[0,1,2].map(i=>`<span>${D.turn[i]?dartLabel(D.turn[i]):'–'}</span>`).join('');
+  const co = dartCheckout(live, 3-D.turn.length, D.dout);
+  let input;
+  if(D.sel!==null){
+    input = `<div class="bignum">${D.sel===25?'25':D.sel}</div>
+      <div class="mult"><button onclick="dartThrow(1)">S</button><button onclick="dartThrow(2)">D</button><button onclick="dartThrow(3)" ${D.sel===25?'disabled':''}>T</button></div>
+      <div class="row" style="justify-content:center"><button class="btn sec" onclick="st.dart.sel=null;render()">Abbrechen</button></div>`;
+  } else {
+    input = `<div class="pad3">${Array.from({length:20},(_,i)=>`<button onclick="st.dart.sel=${i+1};render()">${i+1}</button>`).join('')}
+      <button onclick="st.dart.sel=25;render()" style="grid-column:span 2">Bull (25)</button>
+      <button onclick="dartThrowMiss()" style="grid-column:span 2">Miss (0)</button>
+      <button onclick="dartUndo()">↶</button></div>`;
+  }
+  return `<div class="dplayers">${cards}</div>
+    <div class="darts">${slots}</div>
+    <div class="hint">${co?'Checkout: '+co:''}</div>
+    <div class="panel">${input}</div>
+    <div class="row"><button class="btn sec" onclick="go('home')">← Zurück</button><button class="btn sec" onclick="if(confirmReset())render()">Neues Spiel</button></div>`;
+},
 aim(){
   return `<h2>🎯 Aim-Training</h2><p class="mut">Triff in 30 Sekunden so viele Ziele wie möglich. Daneben klicken kostet Genauigkeit!</p>
     <div class="hud"><span id="aim_t">30.0 s</span><span id="aim_h">0 Treffer</span><span id="aim_a">– %</span></div>
@@ -309,11 +368,12 @@ function renderTop(g){
   const el = $('#top_'+g); if(!el) return;
   const l = st.top[g]||[];
   if(!l.length){ el.innerHTML='<span class="mut">Noch keine Einträge – sei der Erste!</span>'; return; }
-  el.innerHTML = '<ol class="top">' + l.map(e=>`<li class="${e[1]===myName()?'me':''}">${esc(e[1])} – <b>${e[0]}${g==='aim'?' Treffer':' ms'}</b></li>`).join('') + '</ol>';
+  el.innerHTML = '<ol class="top">' + l.map(e=>`<li class="${e[1]===myName()?'me':''}">${esc(e[1])} – <b>${g==='dart'?(e[0]/100).toFixed(2)+' Ø':e[0]+(g==='aim'?' Treffer':' ms')}</b></li>`).join('') + '</ol>';
 }
 after.rx = () => { renderTop('rx'); $('#pad').onpointerdown = rxTap; };
 after.s7 = () => { renderTop('s7'); };
 after.aim = () => { renderTop('aim'); aimIdle(); };
+after.dart = () => { renderTop('dart'); };
 
 // Reaktionstest
 const rxRate = ms => ms<200?'🔥 Unmenschlich!':ms<250?'😎 Sehr schnell':ms<320?'👍 Solide':'🐢 Da geht mehr';
@@ -359,6 +419,49 @@ function valReveal(list){
     } else { st.val.res=list; render(); }
   };
   spin();
+}
+
+// Dart-Counter
+function dartSave(){ LS.set('dart', st.dart); }
+function dartAdd(){ const el=$('#dname'); const n=(el.value||'').trim().slice(0,14); if(!n) return;
+  st.dart.players.push({name:n, rem:st.dart.start, darts:0, pts:0, legs:0}); dartSave(); render(); setTimeout(()=>$('#dname')?.focus(),0); }
+function dartDel(i){ st.dart.players.splice(i,1); dartSave(); render(); }
+function dartStart(){ const D=st.dart; D.players.forEach(p=>{p.rem=D.start;p.darts=0;p.pts=0;p.legs=0;});
+  D.phase='play'; D.cur=0; D.legStart=0; D.turn=[]; D.sel=null; st.dartHist=[]; dartSave(); render(); }
+function confirmReset(){ st.dart.phase='setup'; st.dart.turn=[]; st.dart.sel=null; dartSave(); return true; }
+const dartAvg = p => p.darts ? (p.pts/p.darts*3).toFixed(1) : '0.0';
+const dartLabel = d => d.v===0 ? '0' : d.n===25 ? (d.m===2?'Bull':'25') : (d.m===1?'':d.m===2?'D':'T')+d.n;
+function dartPush(){ st.dartHist.push(JSON.stringify(st.dart)); if(st.dartHist.length>60) st.dartHist.shift(); }
+function dartUndo(){ const h=st.dartHist.pop(); if(!h){ toast('Nichts zum Rückgängig machen'); return; } st.dart=JSON.parse(h); st.dart.sel=null; dartSave(); render(); }
+function dartThrowMiss(){ st.dart.sel=0; dartThrow(1); }
+function dartThrow(m){
+  const D=st.dart, n=D.sel; if(n===null) return;
+  dartPush();
+  const d={m, n, v:m*n}; D.sel=null; D.turn.push(d);
+  const p=D.players[D.cur], tp=D.turn.reduce((a,x)=>a+x.v,0), left=p.rem-tp;
+  const bust = left<0 || (D.dout && left===1) || (left===0 && D.dout && m!==2);
+  if(bust){ p.darts+=D.turn.length; toast('💥 BUST!'); dartNext(); }
+  else if(left===0){ p.darts+=D.turn.length; p.pts+=tp; p.rem=0; p.legs++; D.turn=[]; D.phase='won';
+    D.players.forEach(q=>{ if(q.darts>=9) send({t:'score',g:'dart',v:Math.round(q.pts/q.darts*300),n:q.name}); }); }
+  else if(D.turn.length===3){ p.darts+=3; p.pts+=tp; p.rem=left; if(tp===180) toast('🔥 ONE HUNDRED AND EIGHTY!'); dartNext(); }
+  dartSave(); render();
+}
+function dartNext(){ const D=st.dart; D.turn=[]; D.cur=(D.cur+1)%D.players.length; }
+function dartLeg(){ const D=st.dart; dartPush(); D.legStart=(D.legStart+1)%D.players.length; D.cur=D.legStart;
+  D.players.forEach(p=>p.rem=D.start); D.turn=[]; D.phase='play'; dartSave(); render(); }
+function dartCheckout(r, n, dout){
+  if(r<=0 || r>170 || n<1) return '';
+  const T=[], S=[], Dd=[];
+  for(let i=20;i>=1;i--){ T.push(['T'+i,3*i]); S.push([''+i,i]); Dd.push(['D'+i,2*i]); }
+  const pref=[20,16,18,12,10,8,14,6,4,2,19,17,15,13,11,9,7,5,3,1].map(i=>['D'+i,2*i]);
+  const fin = dout ? [...pref, ['Bull',50]] : [...T, ['Bull',50], ['25',25], ...S, ...Dd];
+  const any = [...S, ['25',25], ...T, ['Bull',50], ...Dd];          // Setup-Darts: lieber einfache Singles
+  const one = x => any.find(d=>d[1]===x);
+  const two = x => { for(const f of fin){ if(f[1]===x) return f[0]; } for(const f of fin){ const a=one(x-f[1]); if(a) return a[0]+' '+f[0]; } return ''; };
+  for(const f of fin) if(f[1]===r) return f[0];
+  if(n>=2){ const t=two(r); if(t && t.split(' ').length<=2) return t; }
+  if(n>=3) for(const a of [...T, ['Bull',50], ['25',25], ...S]){ if(r-a[1]>1){ const t=two(r-a[1]); if(t) return a[0]+' '+t; } }
+  return '';
 }
 
 // Warteschlange
