@@ -179,7 +179,7 @@ function connect(){
   client.on('connect', () => {
     client.subscribe([cfg.prefix+'/c/'+cid, cfg.prefix+'/status']);
     if(SP.rt) client.subscribe(cfg.prefix+'/jamhost');
-    if(st.screen==='jam' && SP.rt) send({t:'jam_host'});
+    if(st.screen==='jam' && SP.rt) send({t:'jam_host', h:JAM_HID});
     setStatus(); send({t:'sync'});
     if(st.pendingRoom){ send({t:'join', code:st.pendingRoom, n:myName()}); st.pendingRoom=null; }
   });
@@ -214,7 +214,7 @@ function onMsg(d){
     case 'jam_ok':   jamGuestMsg('✅ „'+d.title+'“ ist in der Warteschlange!'); st.jam.mine.unshift(d.title); st.jam.mine=st.jam.mine.slice(0,10); LS.set('jamMine',st.jam.mine); if(st.screen==='jamg') render(); break;
     case 'jam_fail': jamGuestMsg('❌ '+d.m); break;
     case 'jam_wait': jamGuestMsg('⏱️ Nächster Wunsch in '+d.s+' s – lass auch die anderen ran 😉'); break;
-    case 'jam_wishes': (d.w||[]).forEach(([u,b])=>{ if(!JAMBY[u]) JAMBY[u]=b; }); break;
+    case 'jam_wishes': (d.w||[]).forEach(([u,b])=>{ if(!JAMBY[u]) JAMBY[u]=b; }); if(d.active===false && st.screen==='jam') tvToast('⚠️ Ein anderer Party-Bildschirm ist aktiv – dieser hier nimmt keine Wünsche an'); break;
     case 'wpn':   st.wpn.all=d.all||st.wpn.all; wpnReveal(d.a); break;
   }
 }
@@ -520,6 +520,7 @@ const JAMBY = LS.get('jamBy', {});    // Song-URI -> wer ihn gewünscht hat
 const jamTime = ms => { const s=Math.max(0,Math.round((ms||0)/1000)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const SP_REDIRECT = () => location.origin + location.pathname;
+const JAM_HID = rid(8);               // Kennung dieses Bildschirms (nur einer nimmt Wünsche an)
 
 async function spLogin(){
   const id = ($('#spid')?.value||'').trim(); if(!id){ toast('Client ID fehlt'); return; }
@@ -561,10 +562,10 @@ let jamTimers = [];
 function jamStartHost(){
   if(st.screen!=='jam' || !SP.rt) return;
   document.body.classList.add('tv'); jamStop(true);
-  if(client?.connected){ client.subscribe(cfg.prefix+'/jamhost'); send({t:'jam_host'}); }
+  if(client?.connected){ client.subscribe(cfg.prefix+'/jamhost'); send({t:'jam_host', h:JAM_HID, claim:true}); }
   jamPoll();
   jamTimers.push(setInterval(jamPoll, 5000));
-  jamTimers.push(setInterval(()=>{ if(client?.connected) send({t:'jam_host'}); }, 20000));
+  jamTimers.push(setInterval(()=>{ if(client?.connected) send({t:'jam_host', h:JAM_HID}); }, 20000));
   jamTimers.push(setInterval(jamTick, 500));
 }
 function jamStop(keepTv){ jamTimers.forEach(clearInterval); jamTimers=[]; if(!keepTv) document.body.classList.remove('tv'); }
@@ -608,7 +609,7 @@ function jamTick(){
 function tvToast(m){ const t=$('#tvtoast'); if(!t) return; t.textContent=m; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),5000); }
 function pubTo(c, o){ if(client?.connected && /^[a-z0-9]{4,16}$/i.test(c)) client.publish(cfg.prefix+'/c/'+c, JSON.stringify(o)); }
 async function jamHostMsg(d){
-  if(!SP.rt || st.screen!=='jam') return;
+  if(!SP.rt || st.screen!=='jam' || (d.h && d.h!==JAM_HID)) return;
   if(d.t==='search'){
     try{ const r = await sp('/search?type=track&limit=8&q='+encodeURIComponent(d.q));
       const j = await r.json(); if(!r.ok) throw new Error(j.error?.message||r.status);
