@@ -1033,6 +1033,10 @@ var st = {
   }
   if (p.get('room')) st.pendingRoom = p.get('room').toUpperCase();
   if (p.has('jam')) st.pendingScreen = 'jamg';
+  if (p.get('sppair')) {
+    LS.set('sppair', p.get('sppair').slice(0, 16));
+    st.pendingScreen = 'sppair';
+  }
   history.replaceState(null, '', location.pathname);
 })();
 function toast(m) {
@@ -1080,7 +1084,8 @@ function connect() {
   });
   client.on('connect', function () {
     client.subscribe([cfg.prefix + '/c/' + cid, cfg.prefix + '/status']);
-    if (SP.rt) client.subscribe(cfg.prefix + '/jamhost');
+    if (SP.rt) client.subscribe(cfg.prefix + '/jamhost');else client.subscribe(cfg.prefix + '/pair/' + PAIR);
+    if (st.pairSend) pairSendStart();
     if (st.screen === 'jam' && SP.rt) send({
       t: 'jam_host',
       h: JAM_HID
@@ -1117,6 +1122,14 @@ function connect() {
     }
     if (topic === cfg.prefix + '/jamhost') {
       jamHostMsg(d);
+      return;
+    }
+    if (topic === cfg.prefix + '/pair/' + PAIR) {
+      pairReceive(d);
+      return;
+    }
+    if (d.t === 'pair_ok') {
+      pairDone();
       return;
     }
     onMsg(d);
@@ -1347,10 +1360,22 @@ var VIEWS = {
       return "<span class=\"chip ".concat(st.ex.includes(a.n) ? 'off' : '', "\" onclick=\"toggleEx('").concat(esc(a.n), "')\">").concat(esc(a.n), "</span>");
     }).join('') || '<span class="mut">lädt …</span>', "</div>\n    </details></div>\n    <button class=\"btn sec\" onclick=\"go('home')\">\u2190 Zur\xFCck</button>");
   },
+  sppair: function sppair() {
+    if (st.pairState === 'sending') return "<h2>\uD83D\uDCFA Verbinde mit dem TV \u2026</h2><div class=\"panel\"><p>Lass diese Seite kurz offen. Am TV muss der Party-Jam mit dem QR-Code offen sein.</p></div>";
+    if (st.pairState === 'done') return "<h2>\u2705 Fertig!</h2><div class=\"panel\"><p>Der TV ist jetzt mit Spotify verbunden. Du kannst diese Seite schlie\xDFen.</p></div>\n    <button class=\"btn sec\" onclick=\"go('home')\">\u2190 Zum Men\xFC</button>";
+    if (st.pairState === 'fail') return "<h2>\uD83D\uDE15 TV hat nicht geantwortet</h2><div class=\"panel\"><p>Ist am TV der Party-Jam mit dem Kopplungs-QR-Code offen? Dann nochmal scannen.</p></div>\n    <button class=\"btn sec\" onclick=\"go('home')\">\u2190 Zum Men\xFC</button>";
+    return "<h2>\uD83D\uDCFA Spotify mit dem TV verbinden</h2><div class=\"panel\">\n    <p>Melde dich hier am Handy bei Spotify an \u2013 der TV bekommt die Verbindung danach automatisch.</p>\n    <input id=\"spid\" placeholder=\"Client ID\" value=\"".concat(esc(SP.id || SP_DEFAULT_ID), "\">\n    <button class=\"btn\" style=\"width:100%;margin-top:12px;font-size:18px;background:#1db954\" onclick=\"spLogin()\">\uD83C\uDFA7 Bei Spotify anmelden</button></div>\n    <button class=\"btn sec\" onclick=\"go('home')\">\u2190 Zur\xFCck</button>");
+  },
   jam: function jam() {
     if (!SP.rt) {
       var redirect = location.origin + location.pathname;
-      return "<h2>\uD83C\uDF84 Party-Jam einrichten</h2><div class=\"panel\">\n      <p><b>Einmalig</b> (dauert 2 Minuten):</p>\n      <ol style=\"line-height:1.7\">\n        <li>\xD6ffne <b>developer.spotify.com/dashboard</b> \u2192 deine App (oder \u201ECreate app\u201C) \u2192 <b>Settings</b> \u2192 <b>Edit</b>.</li>\n        <li>Bei <b>Redirect URIs</b> genau das eintragen und speichern:<br><code style=\"color:var(--yel);word-break:break-all\">".concat(esc(redirect), "</code></li>\n        <li>Bei \u201EAPIs used\u201C muss <b>Web API</b> angehakt sein.</li>\n        <li>Die <b>Client ID</b> der App kopieren und hier einf\xFCgen:</li>\n      </ol>\n      <input id=\"spid\" placeholder=\"Client ID\" value=\"").concat(esc(SP.id || ''), "\">\n      <button class=\"btn\" style=\"width:100%;margin-top:12px;font-size:18px;background:#1db954\" onclick=\"spLogin()\">\uD83C\uDFA7 Mit Spotify verbinden</button>\n      <p class=\"mut\" style=\"margin-top:12px\">Du brauchst Spotify Premium. Die G\xE4ste brauchen kein Spotify. Diese Seite merkt sich die Anmeldung \u2013 \xF6ffne sie sp\xE4ter am TV.</p></div>\n      <button class=\"btn sec\" onclick=\"go('home')\">\u2190 Zur\xFCck</button>");
+      var pc = btoa(unescape(encodeURIComponent(JSON.stringify({
+        url: cfg.url,
+        user: cfg.user,
+        pass: cfg.pass,
+        prefix: cfg.prefix
+      }))));
+      return "<div class=\"tvwrap\"><div class=\"tvleft\"><div class=\"qrbox\">".concat(jamQR(location.origin + location.pathname + '#sppair=' + PAIR + '&cfg=' + pc), "</div></div>\n      <div class=\"tvright\" style=\"display:flex;flex-direction:column;justify-content:center\">\n        <h1 style=\"font-size:6vh;margin:0 0 3vh\">\uD83C\uDFA7 Spotify verbinden</h1>\n        <p style=\"font-size:3.2vh;line-height:1.5;margin:0\">1. QR-Code mit dem Handy scannen<br>2. Am Handy bei Spotify anmelden<br>3. Fertig \u2013 der TV startet von selbst</p>\n        <p class=\"mut\" style=\"font-size:2.2vh;margin-top:4vh\">Nur einmal n\xF6tig. Der TV merkt sich die Verbindung.</p>\n        <button class=\"btn sec\" style=\"margin-top:3vh;max-width:40vw\" onclick=\"jamStop();go('home')\">\u2190 Zur\xFCck</button>\n      </div></div>\n      <details style=\"margin:20px\"><summary class=\"mut\">Am PC direkt anmelden</summary><div class=\"panel\">\n      <p><b>Einmalig</b> (dauert 2 Minuten):</p>\n      <ol style=\"line-height:1.7\">\n        <li>\xD6ffne <b>developer.spotify.com/dashboard</b> \u2192 deine App (oder \u201ECreate app\u201C) \u2192 <b>Settings</b> \u2192 <b>Edit</b>.</li>\n        <li>Bei <b>Redirect URIs</b> genau das eintragen und speichern:<br><code style=\"color:var(--yel);word-break:break-all\">").concat(esc(redirect), "</code></li>\n        <li>Bei \u201EAPIs used\u201C muss <b>Web API</b> angehakt sein.</li>\n        <li>Die <b>Client ID</b> der App kopieren und hier einf\xFCgen:</li>\n      </ol>\n      <input id=\"spid\" placeholder=\"Client ID\" value=\"").concat(esc(SP.id || SP_DEFAULT_ID), "\">\n      <button class=\"btn\" style=\"width:100%;margin-top:12px;font-size:18px;background:#1db954\" onclick=\"spLogin()\">\uD83C\uDFA7 Mit Spotify verbinden</button>\n      <p class=\"mut\" style=\"margin-top:12px\">Du brauchst Spotify Premium. Die G\xE4ste brauchen kein Spotify.</p></div></details>");
     }
     return "<div class=\"tvwrap\" onclick=\"jamFull()\">\n    <div class=\"tvleft\"><div class=\"qrbox\">".concat(jamQR(), "</div>\n      <h1>\uD83D\uDCF1 Scan mich</h1></div>\n    <div class=\"tvright\"><div class=\"tvlabel\">\u25B6 L\xC4UFT GERADE</div><div id=\"np\"></div>\n      <div class=\"tvlabel\" style=\"margin-top:4.5vh\">ALS N\xC4CHSTES</div><div class=\"ql\" id=\"ql\"></div></div>\n  </div>\n  <div class=\"tvtoast\" id=\"tvtoast\"></div>\n  <button class=\"tvgear\" onclick=\"event.stopPropagation();jamMenu()\">\u2699\uFE0F</button>");
   },
@@ -1625,6 +1650,66 @@ var SP_REDIRECT = function SP_REDIRECT() {
   return location.origin + location.pathname;
 };
 var JAM_HID = rid(8);
+var PAIR = rid(12);
+var SP_DEFAULT_ID = 'bd194b48c09d493e927306887ec12ba6';
+function pairReceive(d) {
+  if (SP.rt || !d.rt || !d.id) return;
+  SP = {
+    id: String(d.id),
+    rt: String(d.rt)
+  };
+  LS.set('sp', SP);
+  pubTo(d.c, {
+    t: 'pair_ok'
+  });
+  client.unsubscribe(cfg.prefix + '/pair/' + PAIR);
+  client.subscribe(cfg.prefix + '/jamhost');
+  toast('🎧 Spotify verbunden!');
+  if (st.screen === 'jam') {
+    render();
+    jamStartHost();
+  }
+}
+var pairTimer = null;
+function pairSendStart() {
+  if (pairTimer || !(client !== null && client !== void 0 && client.connected)) return;
+  var code = st.pairSend,
+    t0 = Date.now();
+  var tick = function tick() {
+    if (!st.pairSend) {
+      clearInterval(pairTimer);
+      pairTimer = null;
+      return;
+    }
+    if (Date.now() - t0 > 90000) {
+      clearInterval(pairTimer);
+      pairTimer = null;
+      st.pairSend = null;
+      st.pairState = 'fail';
+      LS.set('sppair', null);
+      render();
+      return;
+    }
+    if (client !== null && client !== void 0 && client.connected) client.publish(cfg.prefix + '/pair/' + code, JSON.stringify({
+      id: SP.id,
+      rt: SP.rt,
+      c: cid
+    }));
+  };
+  tick();
+  pairTimer = setInterval(tick, 3000);
+}
+function pairDone() {
+  if (!st.pairSend) return;
+  st.pairSend = null;
+  st.pairState = 'done';
+  LS.set('sppair', null);
+  SP = {
+    id: SP.id
+  };
+  LS.set('sp', SP);
+  if (st.screen === 'sppair') render();
+}
 function spLogin() {
   return _spLogin.apply(this, arguments);
 }
@@ -1685,7 +1770,9 @@ function _spTokenReq() {
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded'
             },
-            body: new URLSearchParams(params)
+            body: Object.keys(params).map(function (k) {
+              return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+            }).join('&')
           });
         case 1:
           r = _context3.v;
@@ -1796,7 +1883,7 @@ function spLogout() {
   jamStop();
   render();
 }
-function jamQR() {
+function jamQR(link) {
   if (typeof qrcode === 'undefined') return '<p style="color:#000">QR lädt …</p>';
   var c = btoa(unescape(encodeURIComponent(JSON.stringify({
     url: cfg.url,
@@ -1805,7 +1892,7 @@ function jamQR() {
     prefix: cfg.prefix
   }))));
   var q = qrcode(0, 'M');
-  q.addData(location.origin + location.pathname + '#jam&cfg=' + c);
+  q.addData(link || location.origin + location.pathname + '#jam&cfg=' + c);
   q.make();
   var n = q.getModuleCount();
   var d = '';
@@ -1814,9 +1901,10 @@ function jamQR() {
 }
 var jamTimers = [];
 function jamStartHost() {
-  if (st.screen !== 'jam' || !SP.rt) return;
+  if (st.screen !== 'jam') return;
   document.body.classList.add('tv');
   jamStop(true);
+  if (!SP.rt) return;
   if (client !== null && client !== void 0 && client.connected) {
     client.subscribe(cfg.prefix + '/jamhost');
     send({
@@ -2499,7 +2587,7 @@ function wpnReveal(list) {
   _spin2();
 }
 _asyncToGenerator(_regenerator().m(function _callee() {
-  var loggedIn;
+  var loggedIn, pairCode;
   return _regenerator().w(function (_context) {
     while (1) switch (_context.n) {
       case 0:
@@ -2507,7 +2595,12 @@ _asyncToGenerator(_regenerator().m(function _callee() {
         return spCallback();
       case 1:
         loggedIn = _context.v;
-        if (loggedIn) st.screen = 'jam';
+        pairCode = LS.get('sppair', null);
+        if (loggedIn && pairCode) {
+          st.screen = 'sppair';
+          st.pairState = 'sending';
+          st.pairSend = pairCode;
+        } else if (loggedIn) st.screen = 'jam';
         if (st.pendingScreen) st.screen = st.pendingScreen;
         render();
         connect();
